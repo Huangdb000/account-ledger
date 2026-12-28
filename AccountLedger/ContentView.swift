@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct ContentView: View {
@@ -200,7 +202,9 @@ struct BindingRow: View {
     let binding: AppBinding
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .top, spacing: 10) {
+            AppIconView(name: binding.appName, iconData: binding.iconData, size: 38)
+            VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(binding.appName)
                     .font(.body.bold())
@@ -233,6 +237,7 @@ struct BindingRow: View {
                 Text(binding.note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
             }
         }
         .padding(.vertical, 2)
@@ -316,6 +321,8 @@ struct BindingEditView: View {
     @State private var realName = false
     @State private var recovery = ""
     @State private var note = ""
+    @State private var iconData: Data?
+    @State private var photoItem: PhotosPickerItem?
 
     var body: some View {
         NavigationStack {
@@ -323,6 +330,29 @@ struct BindingEditView: View {
                 Section("应用") {
                     TextField("应用名，如：微信", text: $appName)
                     TextField("用途备注（可选）", text: $purpose)
+                }
+                Section("自定义 App 图标") {
+                    HStack(spacing: 12) {
+                        AppIconView(name: appName.isEmpty ? "?" : appName,
+                                    iconData: iconData, size: 52)
+                        VStack(alignment: .leading, spacing: 6) {
+                            PhotosPicker(selection: $photoItem, matching: .images) {
+                                Label(iconData == nil ? "从相册选择" : "更换图标",
+                                      systemImage: "photo.on.rectangle")
+                            }
+                            if iconData != nil {
+                                Button(role: .destructive) {
+                                    iconData = nil
+                                    photoItem = nil
+                                } label: {
+                                    Label("移除，恢复默认", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                    Text("不选则显示首字彩色块。图片会压缩后只存在本机，并随备份导出。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Section("注册信息") {
                     Toggle("记录注册时间", isOn: $hasDate)
@@ -364,9 +394,33 @@ struct BindingEditView: View {
                         hasDate = true
                         registeredAt = date
                     }
+                    iconData = existing.iconData
+                }
+            }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let raw = try? await item.loadTransferable(type: Data.self),
+                       let compressed = Self.compressIcon(raw) {
+                        iconData = compressed
+                    }
                 }
             }
         }
+    }
+
+    /// 把选中的图片压到 256px JPEG，控制体积
+    private static func compressIcon(_ raw: Data) -> Data? {
+        guard let image = UIImage(data: raw) else { return nil }
+        let maxSide: CGFloat = 256
+        let scale = min(maxSide / image.size.width, maxSide / image.size.height, 1)
+        let size = CGSize(width: image.size.width * scale,
+                          height: image.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let resized = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return resized.jpegData(compressionQuality: 0.8)
     }
 
     private func save() {
@@ -378,6 +432,7 @@ struct BindingEditView: View {
             item.recovery = recovery
             item.note = note
             item.registeredAt = hasDate ? registeredAt : nil
+            item.iconData = iconData
             store.updateBinding(item)
         } else {
             store.addBinding(AppBinding(
@@ -387,7 +442,8 @@ struct BindingEditView: View {
                 purpose: purpose,
                 realName: realName,
                 recovery: recovery,
-                note: note
+                note: note,
+                iconData: iconData
             ))
         }
         dismiss()

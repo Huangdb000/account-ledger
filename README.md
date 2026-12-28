@@ -26,4 +26,4 @@ xcodegen generate
 open AccountLedger.xcodeproj
 ```
 
-<!-- 触发构建 -->
+<!-- 触发构建 2：macOS runner 容量排队重试 -->

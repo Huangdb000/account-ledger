@@ -501,6 +501,14 @@ struct SettingsView: View {
     @State private var pendingImport: Data?
     @State private var message: String?
 
+    /// 版本号读 Bundle，发版时改 project.yml 的 MARKETING_VERSION / CURRENT_PROJECT_VERSION 与 Release 的 run_number 对齐。
+    private static var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "未知"
+        let build = info?["CFBundleVersion"] as? String ?? "未知"
+        return "\(version)（构建 \(build)）"
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -534,6 +542,10 @@ struct SettingsView: View {
                     Text("导入会覆盖当前全部数据，请先确认备份文件无误。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                Section("关于") {
+                    LabeledContent("版本", value: Self.versionText)
                 }
             }
             .navigationTitle("设置")

@@ -119,6 +119,7 @@ struct IdentityDetailView: View {
     @EnvironmentObject private var store: LedgerStore
     let identityId: UUID
     @State private var showingAddBinding = false
+    @State private var showingHistoryPicker = false
     @State private var showingEditIdentity = false
     @State private var editingBinding: AppBinding?
 
@@ -173,6 +174,11 @@ struct IdentityDetailView: View {
                                 Label("添加应用", systemImage: "plus")
                             }
                             Button {
+                                showingHistoryPicker = true
+                            } label: {
+                                Label("从历史应用选择", systemImage: "clock.arrow.circlepath")
+                            }
+                            Button {
                                 showingEditIdentity = true
                             } label: {
                                 Label("编辑\(identity.kind.title)", systemImage: "pencil")
@@ -184,6 +190,9 @@ struct IdentityDetailView: View {
                 }
                 .sheet(isPresented: $showingAddBinding) {
                     BindingEditView(identity: identity, existing: nil)
+                }
+                .sheet(isPresented: $showingHistoryPicker) {
+                    HistoryPickerView(identity: identity)
                 }
                 .sheet(isPresented: $showingEditIdentity) {
                     IdentityEditView(kind: identity.kind, existing: identity)
@@ -401,26 +410,12 @@ struct BindingEditView: View {
                 guard let item else { return }
                 Task {
                     if let raw = try? await item.loadTransferable(type: Data.self),
-                       let compressed = Self.compressIcon(raw) {
+                       let compressed = compressIconData(raw) {
                         iconData = compressed
                     }
                 }
             }
         }
-    }
-
-    /// 把选中的图片压到 256px JPEG，控制体积
-    private static func compressIcon(_ raw: Data) -> Data? {
-        guard let image = UIImage(data: raw) else { return nil }
-        let maxSide: CGFloat = 256
-        let scale = min(maxSide / image.size.width, maxSide / image.size.height, 1)
-        let size = CGSize(width: image.size.width * scale,
-                          height: image.size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let resized = renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return resized.jpegData(compressionQuality: 0.8)
     }
 
     private func save() {
@@ -516,6 +511,18 @@ struct SettingsView: View {
                     LabeledContent("邮箱", value: "\(store.identities(of: .email).count) 个")
                     LabeledContent("手机号", value: "\(store.identities(of: .phone).count) 个")
                     LabeledContent("绑定应用", value: "\(store.data.bindings.count) 个")
+                    LabeledContent("历史应用", value: "\(store.historyApps.count) 个")
+                }
+
+                Section("历史应用") {
+                    NavigationLink {
+                        HistoryManageView()
+                    } label: {
+                        Label("管理历史应用", systemImage: "clock.arrow.circlepath")
+                    }
+                    Text("添加过的应用会自动保存在历史里（名称和图标），在账号详情里点「从历史应用选择」可复选快速添加。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("安全") {
@@ -596,5 +603,246 @@ struct BackupFile: Transferable {
             file.data
         }
         .suggestedFileName("账号台账备份.json")
+    }
+}
+
+// MARK: - 图标压缩（共用）
+
+/// 把选中的图片压到 256px JPEG，控制体积
+func compressIconData(_ raw: Data) -> Data? {
+    guard let image = UIImage(data: raw) else { return nil }
+    let maxSide: CGFloat = 256
+    let scale = min(maxSide / image.size.width, maxSide / image.size.height, 1)
+    let size = CGSize(width: image.size.width * scale,
+                      height: image.size.height * scale)
+    let renderer = UIGraphicsImageRenderer(size: size)
+    let resized = renderer.image { _ in
+        image.draw(in: CGRect(origin: .zero, size: size))
+    }
+    return resized.jpegData(compressionQuality: 0.8)
+}
+
+// MARK: - 历史应用：复选添加
+
+struct HistoryPickerView: View {
+    @EnvironmentObject private var store: LedgerStore
+    @Environment(\.dismiss) private var dismiss
+    let identity: Identity
+
+    @State private var keyword = ""
+    @State private var selected: Set<UUID> = []
+    @State private var resultMessage: String?
+
+    private var existingKeys: Set<String> {
+        Set(store.bindings(for: identity).map { LedgerStore.appKey($0.appName) })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                let items = store.searchHistory(keyword)
+                if store.historyApps.isEmpty {
+                    ContentUnavailableView {
+                        Label("还没有历史应用", systemImage: "clock.arrow.circlepath")
+                    } description: {
+                        Text("添加过的应用会自动保存在这里，\n下次给别的账号添加时可以复选快速添加。")
+                    }
+                } else if items.isEmpty {
+                    ContentUnavailableView.search(text: keyword)
+                } else {
+                    List(items) { app in
+                        Button {
+                            if selected.contains(app.id) {
+                                selected.remove(app.id)
+                            } else {
+                                selected.insert(app.id)
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: selected.contains(app.id)
+                                      ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(selected.contains(app.id) ? Color.accentColor : Color.secondary)
+                                AppIconView(name: app.name, iconData: app.iconData, size: 38)
+                                Text(app.name)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if existingKeys.contains(LedgerStore.appKey(app.name)) {
+                                    Text("已添加")
+                                        .font(.caption2.bold())
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.secondary.opacity(0.15), in: Capsule())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .tint(.primary)
+                    }
+                }
+            }
+            .navigationTitle("从历史应用选择")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $keyword, prompt: "搜索历史应用")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(selected.isEmpty ? "添加" : "添加（\(selected.count)）") {
+                        confirmAdd()
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+            .alert("添加结果", isPresented: Binding(
+                get: { resultMessage != nil },
+                set: { if !$0 { resultMessage = nil } }
+            )) {
+                Button("好", role: .cancel) { dismiss() }
+            } message: {
+                Text(resultMessage ?? "")
+            }
+        }
+    }
+
+    private func confirmAdd() {
+        let chosen = store.historyApps.filter { selected.contains($0.id) }
+        let result = store.addBindingsFromHistory(identity: identity, selected: chosen)
+        if result.skipped > 0 {
+            resultMessage = "已添加 \(result.added) 个应用，跳过 \(result.skipped) 个该账号已有的。"
+        } else {
+            resultMessage = "已添加 \(result.added) 个应用。"
+        }
+    }
+}
+
+// MARK: - 历史应用：管理（查看 / 删除 / 编辑）
+
+struct HistoryManageView: View {
+    @EnvironmentObject private var store: LedgerStore
+    @State private var keyword = ""
+    @State private var editingApp: HistoryApp?
+
+    var body: some View {
+        Group {
+            let items = store.searchHistory(keyword)
+            if store.historyApps.isEmpty {
+                ContentUnavailableView {
+                    Label("还没有历史应用", systemImage: "clock.arrow.circlepath")
+                } description: {
+                    Text("添加过的应用会自动保存在这里（名称和图标），\n删除绑定不会删历史。")
+                }
+            } else if items.isEmpty {
+                ContentUnavailableView.search(text: keyword)
+            } else {
+                List {
+                    ForEach(items) { app in
+                        Button {
+                            editingApp = app
+                        } label: {
+                            HStack(spacing: 12) {
+                                AppIconView(name: app.name, iconData: app.iconData, size: 38)
+                                Text(app.name)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .tint(.primary)
+                    }
+                    .onDelete { offsets in
+                        for index in offsets {
+                            store.deleteHistoryApp(items[index])
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("历史应用")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $keyword, prompt: "搜索历史应用")
+        .sheet(item: $editingApp) { app in
+            HistoryEditView(existing: app)
+        }
+    }
+}
+
+struct HistoryEditView: View {
+    @EnvironmentObject private var store: LedgerStore
+    @Environment(\.dismiss) private var dismiss
+    let existing: HistoryApp
+
+    @State private var name = ""
+    @State private var iconData: Data?
+    @State private var photoItem: PhotosPickerItem?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("应用") {
+                    TextField("应用名，如：微信", text: $name)
+                }
+                Section("自定义 App 图标") {
+                    HStack(spacing: 12) {
+                        AppIconView(name: name.isEmpty ? "?" : name,
+                                    iconData: iconData, size: 52)
+                        VStack(alignment: .leading, spacing: 6) {
+                            PhotosPicker(selection: $photoItem, matching: .images) {
+                                Label(iconData == nil ? "从相册选择" : "更换图标",
+                                      systemImage: "photo.on.rectangle")
+                            }
+                            if iconData != nil {
+                                Button(role: .destructive) {
+                                    iconData = nil
+                                    photoItem = nil
+                                } label: {
+                                    Label("移除，恢复默认", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                    Text("修改只影响历史记录，不改已添加的绑定。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("编辑历史应用")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { save() }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                name = existing.name
+                iconData = existing.iconData
+            }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let raw = try? await item.loadTransferable(type: Data.self),
+                       let compressed = compressIconData(raw) {
+                        iconData = compressed
+                    }
+                }
+            }
+        }
+    }
+
+    private func save() {
+        var item = existing
+        item.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.iconData = iconData
+        store.updateHistoryApp(item)
+        dismiss()
     }
 }

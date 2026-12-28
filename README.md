@@ -26,4 +26,8 @@ xcodegen generate
 open AccountLedger.xcodeproj
 ```
 
-<!-- 触发构建 2：macOS runner 容量排队重试 -->
+## 发版版本号
+
+Release tag 为 `v1.0.<run_number>`。每次发版前，把 `project.yml` 的
+`MARKETING_VERSION` 改为 `1.0.<下一次 run_number>`、`CURRENT_PROJECT_VERSION`
+改为 `<下一次 run_number>`，使设置页「关于」显示的版本与 Release 对齐。

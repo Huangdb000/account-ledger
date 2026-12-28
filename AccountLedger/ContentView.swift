@@ -6,6 +6,10 @@ struct ContentView: View {
         TabView {
             HomeView()
                 .tabItem { Label("台账", systemImage: "list.bullet.rectangle.fill") }
+            AllAppsView()
+                .tabItem { Label("全部 App", systemImage: "square.grid.2x2.fill") }
+            RelationGraphView()
+                .tabItem { Label("关系图", systemImage: "point.3.connected.trianglepath.dotted") }
             SearchView()
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }
             SettingsView()

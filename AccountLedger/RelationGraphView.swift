@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 颜色分配（稳定：同一账号/应用颜色不变）
 
@@ -42,6 +43,7 @@ struct AppGroup: Identifiable {
     let name: String         // 显示名
     let bindings: [AppBinding]
     var id: String { key }
+    var iconData: Data? { bindings.first(where: { $0.iconData != nil })?.iconData }
 }
 
 extension LedgerStore {
@@ -73,17 +75,28 @@ extension LedgerStore {
 
 struct AppIconView: View {
     let name: String
+    var iconData: Data? = nil
     var size: CGFloat = 36
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(LedgerPalette.gradient(for: LedgerStore.appKey(name)))
-            .frame(width: size, height: size)
-            .overlay {
-                Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
-                    .font(.system(size: size * 0.45, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+        Group {
+            if let iconData, let image = UIImage(data: iconData) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(LedgerPalette.gradient(for: LedgerStore.appKey(name)))
+                    .frame(width: size, height: size)
+                    .overlay {
+                        Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
+                            .font(.system(size: size * 0.45, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                    }
             }
+        }
     }
 }
 
@@ -115,7 +128,7 @@ struct AllAppsView: View {
                     List(groups) { group in
                         NavigationLink(value: group.key) {
                             HStack(spacing: 12) {
-                                AppIconView(name: group.name)
+                                AppIconView(name: group.name, iconData: group.iconData)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(group.name).font(.body.bold())
                                     Text(group.bindings.compactMap { store.identity(for: $0)?.value }
@@ -155,7 +168,7 @@ struct AppDetailView: View {
                 List {
                     Section {
                         HStack(spacing: 12) {
-                            AppIconView(name: group.name, size: 48)
+                            AppIconView(name: group.name, iconData: group.iconData, size: 48)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(group.name).font(.title3.bold())
                                 Text("绑定了 \(group.bindings.count) 个账号")
@@ -423,7 +436,7 @@ struct RelationGraphView: View {
             detailAppKey = group.key
         } label: {
             HStack(spacing: 9) {
-                AppIconView(name: group.name, size: 34)
+                AppIconView(name: group.name, iconData: group.iconData, size: 34)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(group.name)
                         .font(.subheadline.bold())

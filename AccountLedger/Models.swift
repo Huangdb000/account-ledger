@@ -48,6 +48,8 @@ struct AppBinding: Identifiable, Codable, Hashable {
     var realName: Bool = false
     var recovery: String = ""
     var note: String = ""
+    /// 自定义 App 图标（压缩后的 JPEG 数据，可选字段，兼容旧数据）
+    var iconData: Data? = nil
 }
 
 struct LedgerData: Codable {

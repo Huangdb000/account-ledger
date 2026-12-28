@@ -25,3 +25,5 @@ base64 -D -i icon-1024.png.b64 -o AccountLedger/Assets.xcassets/AppIcon.appicons
 xcodegen generate
 open AccountLedger.xcodeproj
 ```
+
+<!-- 触发构建 -->
